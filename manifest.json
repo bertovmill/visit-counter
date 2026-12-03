@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "LinkedIn Visit Counter",
+  "version": "1.0.0",
+  "description": "Shows how many times you've opened LinkedIn today, with a 5 second pause before the page.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["*://*.linkedin.com/*"],
+      "js": ["counter.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
