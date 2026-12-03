@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Visit Counter",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Counts how many times you open LinkedIn, X and Gmail each day, and asks why before letting you in.",
   "permissions": [
     "storage"
@@ -33,5 +33,19 @@
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"
     }
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "gate.html",
+        "gate.js"
+      ],
+      "matches": [
+        "*://*.linkedin.com/*",
+        "*://*.x.com/*",
+        "*://*.twitter.com/*",
+        "*://mail.google.com/*"
+      ]
+    }
+  ]
 }

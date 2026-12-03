@@ -63,9 +63,6 @@
   let pausing = false;
   let pill = null;
 
-  const escape = (s) =>
-    s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
   const trim = (obj) => {
     const keep = Object.keys(obj).sort().slice(-KEEP_DAYS);
     return Object.fromEntries(keep.map((k) => [k, obj[k]]));
@@ -126,81 +123,43 @@
     });
   }
 
-  function gaugeHtml(count) {
-    let cells = "";
-    for (let i = 1; i <= GAUGE_MAX; i++) {
-      const z = zone(i);
-      const on = i <= count;
-      cells += `<span class="cell" style="background:${
-        on ? z.color : "transparent"
-      };border-color:${z.color}"></span>`;
-    }
-    return cells;
-  }
-
+  // The gate is an extension page in a frame (gate.html), so typing in it
+  // runs in the extension's process and never waits on the site's scripts.
   function showGate(count, yesterdayCount, earlier) {
     pausing = true;
-    const z = zone(count);
     const host = document.createElement("div");
     host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;";
     const root = host.attachShadow({ mode: "closed" });
-    const earlierHtml = earlier.length
-      ? `<div class="earlier"><div class="eh">Earlier today</div>${earlier
-          .slice(-4)
-          .map((r) => `<div>#${r.visit} &middot; ${escape(r.reason)}</div>`)
-          .join("")}</div>`
-      : "";
-    root.innerHTML = `
-      <style>
-        *{box-sizing:border-box}
-        .wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
-          background:#111;color:#fafafa;font:16px/1.4 -apple-system,BlinkMacSystemFont,Inter,sans-serif}
-        .box{width:min(440px,calc(100vw - 32px));text-align:center}
-        .n{font-size:88px;font-weight:700;letter-spacing:-2px;line-height:1;color:${z.color}}
-        .label{font-size:20px;margin-top:10px}
-        .gauge{display:flex;gap:6px;justify-content:center;margin-top:20px}
-        .cell{width:28px;height:10px;border-radius:3px;border:1px solid}
-        .scale{display:flex;justify-content:space-between;width:282px;margin:6px auto 0;
-          font-size:11px;color:#737373}
-        .sub{margin-top:14px;color:#a3a3a3;font-size:14px}
-        input{width:100%;margin-top:26px;padding:12px 14px;font:inherit;color:#fafafa;
-          background:#1c1c1c;border:1px solid #404040;border-radius:8px;outline:none}
-        input:focus{border-color:#a3a3a3}
-        button{margin-top:12px;width:100%;padding:11px;font:inherit;font-weight:600;border:0;
-          border-radius:8px;background:#fafafa;color:#111;cursor:pointer}
-        button:disabled{background:#262626;color:#737373;cursor:not-allowed}
-        .earlier{margin-top:24px;text-align:left;font-size:13px;color:#a3a3a3}
-        .eh{color:#737373;font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
-      </style>
-      <div class="wrap" role="dialog" aria-label="${SITE.name} visit check">
-        <div class="box">
-          <div class="n">#${count}</div>
-          <div class="label">${SITE.name} visit today</div>
-          <div class="gauge" aria-label="${count} of ${GAUGE_MAX}">${gaugeHtml(count)}</div>
-          <div class="scale"><span>1</span><span>${
-            count > GAUGE_MAX ? `past ${GAUGE_MAX}` : GAUGE_MAX
-          }</span></div>
-          ${yesterdayCount ? `<div class="sub">Yesterday: ${yesterdayCount}</div>` : ""}
-          <input id="why" type="text" maxlength="200" autocomplete="off"
-            placeholder="Why are you on ${SITE.name} right now?" aria-label="Why are you on ${SITE.name} right now?" />
-          <button id="go" disabled>Wait ${PAUSE_SECONDS}s</button>
-          ${earlierHtml}
-        </div>
-      </div>`;
+    const frame = document.createElement("iframe");
+    const hash = new URLSearchParams({
+      site: SITE.name,
+      count: String(count),
+      yesterday: String(yesterdayCount || 0),
+      earlier: JSON.stringify(
+        earlier.slice(-4).map((r) => ({ visit: r.visit, reason: r.reason })),
+      ),
+    });
+    frame.src = `${chrome.runtime.getURL("gate.html")}#${hash}`;
+    frame.title = `${SITE.name} visit check`;
+    frame.style.cssText =
+      "position:fixed;inset:0;width:100%;height:100%;border:0;background:#111;";
+    root.appendChild(frame);
     (document.body || document.documentElement).appendChild(host);
 
-    const input = root.getElementById("why");
-    const go = root.getElementById("go");
-    let left = PAUSE_SECONDS;
-
     const ours = (e) => e.composedPath().includes(host);
+    // Keys typed in the frame never reach the page; these only stop the site
+    // from acting on keys or scrolls while focus sits outside the frame.
     const block = (e) => {
       if (ours(e)) return;
       e.stopImmediatePropagation();
       e.preventDefault();
     };
+    const takeFocus = () => {
+      frame.focus();
+      frame.contentWindow?.postMessage("visit-gate-focus", "*");
+    };
     const keepFocus = (e) => {
-      if (!ours(e)) setTimeout(() => input.focus(), 0);
+      if (!ours(e)) setTimeout(takeFocus, 0);
     };
     const events = ["keydown", "keypress", "keyup", "wheel", "touchmove"];
     events.forEach((t) =>
@@ -208,23 +167,12 @@
     );
     window.addEventListener("focusin", keepFocus, true);
 
-    const reason = () => input.value.trim();
-    const refresh = () => {
-      if (left > 0) {
-        go.disabled = true;
-        go.textContent = `Wait ${left}s`;
-      } else if (reason().length < MIN_REASON) {
-        go.disabled = true;
-        go.textContent = "Say why to continue";
-      } else {
-        go.disabled = false;
-        go.textContent = "Continue";
-      }
-    };
-
-    const finish = async () => {
-      if (go.disabled) return;
-      const r = reason();
+    const extOrigin = new URL(chrome.runtime.getURL("")).origin;
+    const onMessage = async (e) => {
+      if (e.source !== frame.contentWindow || e.origin !== extOrigin) return;
+      if (e.data?.type !== "visit-gate-done") return;
+      const r = String(e.data.reason || "").trim();
+      window.removeEventListener("message", onMessage);
       events.forEach((t) =>
         window.removeEventListener(t, block, { capture: true }),
       );
@@ -234,23 +182,12 @@
       await saveReason(count, r);
       showPill(count, r);
     };
+    window.addEventListener("message", onMessage);
 
-    input.addEventListener("input", refresh);
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") finish();
-    });
-    go.addEventListener("click", finish);
-
-    const tick = setInterval(() => {
-      left -= 1;
-      refresh();
-      if (left <= 0) clearInterval(tick);
-    }, 1000);
-
-    input.focus();
+    frame.addEventListener("load", takeFocus);
     // The site can grab focus while it loads; take it back.
-    setTimeout(() => input.focus(), 300);
-    setTimeout(() => input.focus(), 1200);
+    setTimeout(takeFocus, 300);
+    setTimeout(takeFocus, 1200);
   }
 
   // Small corner reminder that stays after the gate.
