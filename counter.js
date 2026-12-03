@@ -1,6 +1,7 @@
-// LinkedIn Visit Counter
-// A "visit" starts when a LinkedIn page opens (or a LinkedIn tab comes back
-// into view) after 10+ minutes with no LinkedIn tab visible. Each visit shows
+// Visit Counter (LinkedIn and X)
+// Each site keeps its own count. A "visit" starts when a page on the site
+// opens (or one of its tabs comes back into view) after 10+ minutes with no
+// tab of that site visible. Each visit shows
 // a full-screen gate: today's count on a green/yellow/red gauge, and a box
 // where you must type why you're here. Continue unlocks after 5 seconds AND a
 // reason. Counts and reasons reset at local midnight, kept per day in
@@ -14,7 +15,34 @@
   const GAUGE_MAX = 9;
   const KEEP_DAYS = 60;
 
-  const store = chrome.storage.local;
+  const host = location.hostname;
+  const SITE = /(^|\.)linkedin\.com$/.test(host)
+    ? { id: "linkedin", name: "LinkedIn" }
+    : { id: "x", name: "X" }; // x.com, twitter.com
+
+  // Storage keys are prefixed per site ("x.days"). LinkedIn falls back to the
+  // unprefixed keys written before X was added, so its history carries over.
+  const raw = chrome.storage.local;
+  const store = {
+    async get(keys) {
+      const legacy = SITE.id === "linkedin" ? keys : [];
+      const r = await raw.get([...keys.map((k) => `${SITE.id}.${k}`), ...legacy]);
+      const out = {};
+      for (const k of keys) {
+        const v = r[`${SITE.id}.${k}`];
+        if (v !== undefined) out[k] = v;
+        else if (SITE.id === "linkedin" && r[k] !== undefined) out[k] = r[k];
+      }
+      return out;
+    },
+    async set(obj) {
+      await raw.set(
+        Object.fromEntries(
+          Object.entries(obj).map(([k, v]) => [`${SITE.id}.${k}`, v]),
+        ),
+      );
+    },
+  };
   const today = (d = new Date()) => d.toLocaleDateString("en-CA"); // YYYY-MM-DD
   const yesterday = () => {
     const d = new Date();
@@ -142,17 +170,17 @@
         .earlier{margin-top:24px;text-align:left;font-size:13px;color:#a3a3a3}
         .eh{color:#737373;font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
       </style>
-      <div class="wrap" role="dialog" aria-label="LinkedIn visit check">
+      <div class="wrap" role="dialog" aria-label="${SITE.name} visit check">
         <div class="box">
           <div class="n">#${count}</div>
-          <div class="label">LinkedIn visit today</div>
+          <div class="label">${SITE.name} visit today</div>
           <div class="gauge" aria-label="${count} of ${GAUGE_MAX}">${gaugeHtml(count)}</div>
           <div class="scale"><span>1</span><span>${
             count > GAUGE_MAX ? `past ${GAUGE_MAX}` : GAUGE_MAX
           }</span></div>
           ${yesterdayCount ? `<div class="sub">Yesterday: ${yesterdayCount}</div>` : ""}
           <input id="why" type="text" maxlength="200" autocomplete="off"
-            placeholder="Why are you on LinkedIn right now?" aria-label="Why are you on LinkedIn right now?" />
+            placeholder="Why are you on ${SITE.name} right now?" aria-label="Why are you on ${SITE.name} right now?" />
           <button id="go" disabled>Wait ${PAUSE_SECONDS}s</button>
           ${earlierHtml}
         </div>
@@ -218,7 +246,7 @@
     }, 1000);
 
     input.focus();
-    // LinkedIn can grab focus while it loads; take it back.
+    // The site can grab focus while it loads; take it back.
     setTimeout(() => input.focus(), 300);
     setTimeout(() => input.focus(), 1200);
   }
@@ -226,7 +254,7 @@
   // Small corner reminder that stays after the gate.
   function showPill(count, reason) {
     const z = zone(count);
-    const text = `Visit #${count} today${reason ? ` · ${reason}` : ""}`;
+    const text = `${SITE.name} visit #${count} today${reason ? ` · ${reason}` : ""}`;
     if (!pill || !pill.isConnected) {
       pill = document.createElement("div");
       (document.body || document.documentElement).appendChild(pill);
