@@ -179,6 +179,7 @@
       window.removeEventListener("focusin", keepFocus, true);
       host.remove();
       pausing = false;
+      if (!alive()) return;
       await saveReason(count, r);
       showPill(count, r);
     };
@@ -219,11 +220,35 @@
     ].join(";");
   }
 
-  maybeCountVisit();
-  setInterval(heartbeat, HEARTBEAT_MS);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") maybeCountVisit();
-    else heartbeat();
-  });
-  window.addEventListener("pagehide", heartbeat);
+  // After the extension is reloaded or updated, scripts left in open tabs
+  // lose chrome.* ("Extension context invalidated"). Stop quietly instead of
+  // throwing every heartbeat; the tab picks up the new script on refresh.
+  const alive = () => Boolean(chrome.runtime?.id);
+  let beat = null;
+  const stop = () => {
+    clearInterval(beat);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", safe(heartbeat));
+  };
+  const safeFns = new Map();
+  function safe(fn) {
+    if (!safeFns.has(fn)) {
+      safeFns.set(fn, () => {
+        if (!alive()) return stop();
+        fn().catch((e) => {
+          if (!alive()) stop();
+          else throw e;
+        });
+      });
+    }
+    return safeFns.get(fn);
+  }
+  function onVisibility() {
+    safe(document.visibilityState === "visible" ? maybeCountVisit : heartbeat)();
+  }
+
+  safe(maybeCountVisit)();
+  beat = setInterval(safe(heartbeat), HEARTBEAT_MS);
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("pagehide", safe(heartbeat));
 })();
