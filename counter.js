@@ -1,4 +1,4 @@
-// Visit Counter (LinkedIn and X)
+// Visit Counter (LinkedIn, X and Gmail)
 // Each site keeps its own count. A "visit" starts when a page on the site
 // opens (or one of its tabs comes back into view) after 10+ minutes with no
 // tab of that site visible. Each visit shows
@@ -18,7 +18,9 @@
   const host = location.hostname;
   const SITE = /(^|\.)linkedin\.com$/.test(host)
     ? { id: "linkedin", name: "LinkedIn" }
-    : { id: "x", name: "X" }; // x.com, twitter.com
+    : host === "mail.google.com"
+      ? { id: "gmail", name: "Gmail" }
+      : { id: "x", name: "X" }; // x.com, twitter.com
 
   // Storage keys are prefixed per site ("x.days"). LinkedIn falls back to the
   // unprefixed keys written before X was added, so its history carries over.

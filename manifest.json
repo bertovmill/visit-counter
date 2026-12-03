@@ -1,15 +1,37 @@
 {
   "manifest_version": 3,
-  "name": "Visit Counter: LinkedIn + X",
-  "version": "1.1.0",
-  "description": "Shows how many times you've opened LinkedIn and X today, with a 5 second pause before the page.",
-  "permissions": ["storage"],
+  "name": "Visit Counter",
+  "version": "1.2.0",
+  "description": "Counts how many times you open LinkedIn, X and Gmail each day, and asks why before letting you in.",
+  "permissions": [
+    "storage"
+  ],
   "content_scripts": [
     {
-      "matches": ["*://*.linkedin.com/*", "*://*.x.com/*", "*://*.twitter.com/*"],
-      "js": ["counter.js"],
+      "matches": [
+        "*://*.linkedin.com/*",
+        "*://*.x.com/*",
+        "*://*.twitter.com/*",
+        "*://mail.google.com/*"
+      ],
+      "js": [
+        "counter.js"
+      ],
       "run_at": "document_start",
       "all_frames": false
     }
-  ]
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Visit Counter",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  }
 }
