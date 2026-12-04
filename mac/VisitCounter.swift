@@ -6,6 +6,12 @@
 // count on a green/yellow/red gauge and a box where you must say why you're
 // opening it. Continue unlocks after 5 seconds AND a reason. Counts and
 // reasons are kept per day in ~/Library/Application Support/VisitCounter.
+// Cancel (or Esc) backs out: the visit is not counted and the app is hidden.
+//
+// Agent pass: `VisitCounter --agent-pass [minutes] [slack|imessage]` lets an
+// agent use the app (default iMessage, 10 minutes) with no gate and no count.
+// `VisitCounter --agent-done` ends it early. A pass only skips the gate while
+// it lasts; you opening the app afterwards is a normal visit.
 // A menu-bar item shows today's counts; a small pill stays in the corner while
 // the app is in front.
 
@@ -84,8 +90,7 @@ final class Store {
   private(set) var apps: [String: AppState] = [:]
 
   init() {
-    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("VisitCounter", isDirectory: true)
+    let dir = supportDir
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     url = dir.appendingPathComponent("state.json")
     if let data = try? Data(contentsOf: url),
@@ -118,6 +123,24 @@ final class Store {
   }
 }
 
+// MARK: - Agent pass
+
+struct AgentPass: Codable {
+  var app: String
+  var until: Double
+}
+
+let supportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+  .appendingPathComponent("VisitCounter", isDirectory: true)
+let agentPassURL = supportDir.appendingPathComponent("agent-pass.json")
+
+func agentPassActive(_ site: Watched) -> Bool {
+  guard let data = try? Data(contentsOf: agentPassURL),
+    let p = try? JSONDecoder().decode(AgentPass.self, from: data)
+  else { return false }
+  return p.app == site.id && p.until > Date().timeIntervalSince1970
+}
+
 // MARK: - Gate window
 
 // A non-activating panel takes the keyboard without macOS having to switch
@@ -148,10 +171,12 @@ final class GateController: NSObject, NSTextFieldDelegate {
   let count: Int
   private let input = NSTextField()
   private let button = NSButton()
+  private let cancelButton = NSButton()
   private var left = PAUSE_SECONDS
   private var timer: Timer?
   private var done = false
   var onDone: ((String) -> Void)?
+  var onCancel: (() -> Void)?
 
   init(site: Watched, count: Int, yesterday: Int, earlier: [Reason], screen: NSScreen) {
     self.site = site
@@ -226,10 +251,19 @@ final class GateController: NSObject, NSTextFieldDelegate {
     button.translatesAutoresizingMaskIntoConstraints = false
     button.widthAnchor.constraint(equalToConstant: 440).isActive = true
 
+    cancelButton.title = "Cancel, I don't need it"
+    cancelButton.isBordered = false
+    cancelButton.contentTintColor = dim
+    cancelButton.font = .systemFont(ofSize: 13)
+    cancelButton.keyEquivalent = "\u{1b}" // Esc
+    cancelButton.target = self
+    cancelButton.action = #selector(cancel)
+    cancelButton.setAccessibilityLabel("Cancel this visit")
+
     var views: [NSView] = [n, title, gauge, scale]
     if yesterday > 0 { views.append(label("Yesterday: \(yesterday)", size: 14, color: dim)) }
     let beforeInput = views.last!
-    views += [input, button]
+    views += [input, button, cancelButton]
     if !earlier.isEmpty {
       let head = label("EARLIER TODAY", size: 11, color: dimmer)
       head.alignment = .left
@@ -249,7 +283,8 @@ final class GateController: NSObject, NSTextFieldDelegate {
     stack.alignment = .centerX
     stack.spacing = 12
     stack.setCustomSpacing(26, after: beforeInput)
-    stack.setCustomSpacing(24, after: button)
+    stack.setCustomSpacing(4, after: button)
+    stack.setCustomSpacing(24, after: cancelButton)
     stack.translatesAutoresizingMaskIntoConstraints = false
 
     let content = NSView()
@@ -302,6 +337,23 @@ final class GateController: NSObject, NSTextFieldDelegate {
   }
 
   func controlTextDidChange(_ obj: Notification) { refresh() }
+
+  // Esc in the text field also cancels.
+  func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+    if sel == #selector(NSResponder.cancelOperation(_:)) {
+      cancel()
+      return true
+    }
+    return false
+  }
+
+  @objc func cancel() {
+    guard !done else { return }
+    done = true
+    timer?.invalidate()
+    hide()
+    onCancel?()
+  }
 
   @objc func finish() {
     refresh()
@@ -365,6 +417,16 @@ final class Pill {
     panel.orderFrontRegardless()
   }
 
+  func showAgent(site: Watched) {
+    bar.layer?.backgroundColor = NSColor.systemBlue.cgColor
+    text.stringValue = "Agent on \(site.name) · not counted"
+    let width = min(360, text.intrinsicContentSize.width + 26)
+    let screen = NSScreen.main ?? NSScreen.screens[0]
+    let v = screen.visibleFrame
+    panel.setFrame(NSRect(x: v.minX + 12, y: v.minY + 12, width: width, height: 26), display: true)
+    panel.orderFrontRegardless()
+  }
+
   func hide() { panel.orderOut(nil) }
 }
 
@@ -376,6 +438,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var gate: GateController?
   let pill = Pill()
   var front: Watched? // watched app currently in front (gate not counted)
+  var agentFront: Watched? // watched app in front under an agent pass
+  var justCanceled: String? // ignore the deactivation caused by hiding after Cancel
 
   func applicationDidFinishLaunching(_ n: Notification) {
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -418,7 +482,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc func didDeactivate(_ n: Notification) {
     let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-    guard let site = watched(app), gate == nil else { return }
+    guard let site = watched(app) else { return }
+    if agentFront?.id == site.id {
+      agentFront = nil
+      pill.hide()
+      return
+    }
+    if justCanceled == site.id {
+      justCanceled = nil
+      return
+    }
+    guard gate == nil else { return }
     var s = store[site.id]
     s.lastSeen = Date().timeIntervalSince1970
     store[site.id] = s
@@ -430,12 +504,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func heartbeat() {
     guard gate == nil, let site = watched(NSWorkspace.shared.frontmostApplication) else { return }
+    if agentFront?.id == site.id {
+      if agentPassActive(site) { return }
+      // Pass ran out with the app still open: whoever is there now gets the gate.
+      agentFront = nil
+      arrived(site)
+      return
+    }
     var s = store[site.id]
     s.lastSeen = Date().timeIntervalSince1970
     store[site.id] = s
   }
 
   func arrived(_ site: Watched) {
+    if agentPassActive(site) {
+      // The agent is using it: no gate, no count. Leave any pending visit for
+      // later, and make sure your next open after the pass is a fresh visit.
+      if let g = gate, g.site.id == site.id { g.hide() }
+      var s = store[site.id]
+      s.lastSeen = 0
+      store[site.id] = s
+      agentFront = site
+      front = nil
+      pill.showAgent(site: site)
+      return
+    }
     if let g = gate {
       // Gate already up: show it again (for this app) or leave the other one pending.
       if g.site.id == site.id { g.show() }
@@ -477,6 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       site: site, count: count, yesterday: s.days[yesterdayKey()] ?? 0,
       earlier: s.reasons[dayKey()] ?? [], screen: screen)
     g.onDone = { [weak self] reason in self?.finished(site, count: count, reason: reason) }
+    g.onCancel = { [weak self] in self?.canceled(site, count: count) }
     gate = g
     g.show()
   }
@@ -498,6 +592,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let cfg = NSWorkspace.OpenConfiguration()
       cfg.activates = true
       NSWorkspace.shared.openApplication(at: url, configuration: cfg)
+    }
+  }
+
+  // Backed out: take the visit off today's count and put the app away.
+  func canceled(_ site: Watched, count: Int) {
+    var s = store[site.id]
+    let key = dayKey()
+    if s.days[key] == count {
+      s.days[key] = count > 1 ? count - 1 : nil
+    }
+    s.pending = nil
+    s.lastSeen = 0 // opening it again is a new visit
+    store[site.id] = s
+    gate = nil
+    updateStatus()
+    if let running = NSRunningApplication.runningApplications(withBundleIdentifier: site.bundleID).first,
+      running.isActive
+    {
+      justCanceled = site.id
+      running.hide()
     }
   }
 
@@ -574,6 +688,26 @@ if CommandLine.arguments.contains("--open-at-login") {
     print("Could not turn on Open at Login: \(error)")
   }
   print(SMAppService.mainApp.status == .enabled ? "Open at Login: on" : "Open at Login: \(SMAppService.mainApp.status)")
+  exit(0)
+}
+
+// `VisitCounter --agent-pass [minutes] [slack|imessage]` lets an agent use the
+// app with no gate and no count (default: iMessage for 10 minutes).
+// `VisitCounter --agent-done` ends the pass.
+let args = CommandLine.arguments
+if let i = args.firstIndex(of: "--agent-pass") {
+  let rest = args.dropFirst(i + 1)
+  let minutes = rest.compactMap { Double($0) }.first ?? 10
+  let id = rest.first { a in WATCHED.contains { $0.id == a } } ?? "imessage"
+  try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+  let pass = AgentPass(app: id, until: Date().timeIntervalSince1970 + min(minutes, 60) * 60)
+  try? JSONEncoder().encode(pass).write(to: agentPassURL, options: .atomic)
+  print("Agent pass: \(id) for \(Int(min(minutes, 60))) min. End it with --agent-done.")
+  exit(0)
+}
+if args.contains("--agent-done") {
+  try? FileManager.default.removeItem(at: agentPassURL)
+  print("Agent pass ended.")
   exit(0)
 }
 
