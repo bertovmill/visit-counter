@@ -18,3 +18,10 @@ It's ~400 lines. Rather than install mine, point your coding agent (Claude Code,
 1. Clone or download this repo.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and pick this folder.
+
+## Slack and iMessage on Mac
+
+The desktop Slack and Messages apps get the same gate from a small menu-bar
+app in [`mac/`](mac/). Build and install it with `mac/build.sh` (needs the
+Xcode command-line tools). Turn on "Open at Login" from its menu-bar menu, or
+run `~/Applications/"Visit Counter.app"/Contents/MacOS/VisitCounter --open-at-login`.

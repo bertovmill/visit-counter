@@ -565,6 +565,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 }
 
+// `VisitCounter --open-at-login` turns on Open at Login from the shell
+// (same as the menu item), prints the result and exits.
+if CommandLine.arguments.contains("--open-at-login") {
+  do {
+    try SMAppService.mainApp.register()
+  } catch {
+    print("Could not turn on Open at Login: \(error)")
+  }
+  print(SMAppService.mainApp.status == .enabled ? "Open at Login: on" : "Open at Login: \(SMAppService.mainApp.status)")
+  exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
