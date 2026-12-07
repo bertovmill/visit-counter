@@ -19,6 +19,10 @@
   input{width:100%;margin-top:26px;padding:12px 14px;font:inherit;color:#fafafa;
     background:#1c1c1c;border:1px solid #404040;border-radius:8px;outline:none}
   input:focus{border-color:#a3a3a3}
+  .quick{display:flex;gap:8px;margin-top:10px}
+  .quick button{margin-top:0;flex:1;padding:8px;font-weight:500;font-size:14px;background:#1c1c1c;
+    color:#d4d4d4;border:1px solid #404040}
+  .quick button:hover{border-color:#a3a3a3}
   button{margin-top:12px;width:100%;padding:11px;font:inherit;font-weight:600;border:0;
     border-radius:8px;background:#fafafa;color:#111;cursor:pointer}
   button:disabled{background:#262626;color:#737373;cursor:not-allowed}
@@ -35,6 +39,7 @@
       <div class="scale"><span>1</span><span id="max"></span></div>
       <div class="sub" id="yesterday" hidden></div>
       <input id="why" type="text" maxlength="200" autocomplete="off" />
+      <div class="quick" id="quick"><button type="button">Morning check</button><button type="button">Evening check</button></div>
       <button id="go" disabled></button>
       <div class="earlier" id="earlier" hidden><div class="eh">Earlier today</div></div>
     </div>

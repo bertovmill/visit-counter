@@ -251,6 +251,17 @@ final class GateController: NSObject, NSTextFieldDelegate {
     button.translatesAutoresizingMaskIntoConstraints = false
     button.widthAnchor.constraint(equalToConstant: 440).isActive = true
 
+    let quick = NSStackView(views: ["Morning check", "Evening check"].map { t in
+      let b = NSButton(title: t, target: self, action: #selector(pickQuick(_:)))
+      b.bezelStyle = .rounded
+      return b
+    })
+    quick.orientation = .horizontal
+    quick.distribution = .fillEqually
+    quick.spacing = 8
+    quick.translatesAutoresizingMaskIntoConstraints = false
+    quick.widthAnchor.constraint(equalToConstant: 440).isActive = true
+
     cancelButton.title = "Cancel, I don't need it"
     cancelButton.isBordered = false
     cancelButton.contentTintColor = dim
@@ -263,7 +274,7 @@ final class GateController: NSObject, NSTextFieldDelegate {
     var views: [NSView] = [n, title, gauge, scale]
     if yesterday > 0 { views.append(label("Yesterday: \(yesterday)", size: 14, color: dim)) }
     let beforeInput = views.last!
-    views += [input, button, cancelButton]
+    views += [input, quick, button, cancelButton]
     if !earlier.isEmpty {
       let head = label("EARLIER TODAY", size: 11, color: dimmer)
       head.alignment = .left
@@ -353,6 +364,13 @@ final class GateController: NSObject, NSTextFieldDelegate {
     timer?.invalidate()
     hide()
     onCancel?()
+  }
+
+  // Quick picks for the routine twice-a-day check.
+  @objc func pickQuick(_ sender: NSButton) {
+    input.stringValue = sender.title
+    finish() // goes through once the wait is over
+    window.makeFirstResponder(input)
   }
 
   @objc func finish() {

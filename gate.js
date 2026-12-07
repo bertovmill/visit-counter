@@ -78,6 +78,16 @@
     parent.postMessage({ type: "visit-gate-done", reason: reason() }, "*");
   };
 
+  // Quick picks for the routine twice-a-day check.
+  for (const b of $("quick").querySelectorAll("button")) {
+    b.addEventListener("click", () => {
+      input.value = b.textContent;
+      refresh();
+      finish(); // goes through once the wait is over
+      input.focus();
+    });
+  }
+
   input.addEventListener("input", refresh);
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") finish();
