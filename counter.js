@@ -3,14 +3,13 @@
 // opens (or one of its tabs comes back into view) after 10+ minutes with no
 // tab of that site visible. Each visit shows
 // a full-screen gate: today's count on a green/yellow/red gauge, and a box
-// where you must type why you're here. Continue unlocks after 5 seconds AND a
-// reason. Counts and reasons reset at local midnight, kept per day in
+// where you must type why you're here. Continue unlocks after the wait (5s, 2.5s for Gmail; see
+// gate.js) AND a reason. Counts and reasons reset at local midnight, kept per day in
 // chrome.storage.local.
 
 (() => {
   const GAP_MS = 10 * 60 * 1000; // away this long = a new visit
   const HEARTBEAT_MS = 30 * 1000; // how often a visible tab says "still here"
-  const PAUSE_SECONDS = 5;
   const MIN_REASON = 8; // characters
   const GAUGE_MAX = 9;
   const KEEP_DAYS = 60;

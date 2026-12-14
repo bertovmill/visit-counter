@@ -22,7 +22,7 @@ import ServiceManagement
 
 let GAP: TimeInterval = 10 * 60 // away this long = a new visit
 let HEARTBEAT: TimeInterval = 30 // how often a front app says "still here"
-let PAUSE_SECONDS = 5
+let PAUSE_SECONDS: Double = 5 // seconds; Watched.pause overrides
 let MIN_REASON = 8 // characters
 let GAUGE_MAX = 9
 let KEEP_DAYS = 60
@@ -32,10 +32,11 @@ struct Watched {
   let name: String
   let bundleID: String
   let short: String
+  var pause: Double = PAUSE_SECONDS
 }
 
 let WATCHED: [Watched] = [
-  Watched(id: "slack", name: "Slack", bundleID: "com.tinyspeck.slackmacgap", short: "S"),
+  Watched(id: "slack", name: "Slack", bundleID: "com.tinyspeck.slackmacgap", short: "S", pause: 2.5), // work tool: half the wait
   Watched(id: "imessage", name: "iMessage", bundleID: "com.apple.MobileSMS", short: "iM"),
 ]
 
@@ -172,7 +173,7 @@ final class GateController: NSObject, NSTextFieldDelegate {
   private let input = NSTextField()
   private let button = NSButton()
   private let cancelButton = NSButton()
-  private var left = PAUSE_SECONDS
+  private var left: Double = PAUSE_SECONDS
   private var timer: Timer?
   private var done = false
   var onDone: ((String) -> Void)?
@@ -181,6 +182,7 @@ final class GateController: NSObject, NSTextFieldDelegate {
   init(site: Watched, count: Int, yesterday: Int, earlier: [Reason], screen: NSScreen) {
     self.site = site
     self.count = count
+    left = site.pause
     window = gateWindow(screen)
     backdrops = NSScreen.screens.filter { $0 != screen }.map(gateWindow)
     super.init()
@@ -315,9 +317,9 @@ final class GateController: NSObject, NSTextFieldDelegate {
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(input)
     if timer == nil {
-      timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
+      timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] t in
         guard let self else { return t.invalidate() }
-        self.left -= 1
+        self.left -= 0.5
         self.refresh()
         if self.left <= 0 { t.invalidate() }
       }
@@ -336,7 +338,7 @@ final class GateController: NSObject, NSTextFieldDelegate {
   private func refresh() {
     if left > 0 {
       button.isEnabled = false
-      button.title = "Wait \(left)s"
+      button.title = "Wait \(Int(left.rounded(.up)))s"
     } else if reason.count < MIN_REASON {
       button.isEnabled = false
       button.title = "Say why to continue"

@@ -5,7 +5,9 @@
 // postMessage.
 
 (() => {
-  const PAUSE_SECONDS = 5;
+  // Work tools (Gmail) get half the wait of the feeds (LinkedIn, X).
+  const PAUSE_SECONDS = { Gmail: 2.5 };
+  const DEFAULT_PAUSE = 5;
   const MIN_REASON = 8; // characters
   const GAUGE_MAX = 9;
 
@@ -55,13 +57,13 @@
   input.placeholder = q;
   input.setAttribute("aria-label", q);
 
-  let left = PAUSE_SECONDS;
+  let left = PAUSE_SECONDS[site] ?? DEFAULT_PAUSE;
   let done = false;
   const reason = () => input.value.trim();
   const refresh = () => {
     if (left > 0) {
       go.disabled = true;
-      go.textContent = `Wait ${left}s`;
+      go.textContent = `Wait ${Math.ceil(left)}s`;
     } else if (reason().length < MIN_REASON) {
       go.disabled = true;
       go.textContent = "Say why to continue";
@@ -95,10 +97,10 @@
   go.addEventListener("click", finish);
 
   const tick = setInterval(() => {
-    left -= 1;
+    left -= 0.5;
     refresh();
     if (left <= 0) clearInterval(tick);
-  }, 1000);
+  }, 500);
 
   // The page asks for focus when it takes the frame back from the site.
   window.addEventListener("message", (e) => {
