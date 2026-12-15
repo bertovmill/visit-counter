@@ -4,7 +4,7 @@
 // A "visit" starts when Slack or Messages comes to the front after 10+ minutes
 // away from it. Each visit hides the app behind a full-screen gate: today's
 // count on a green/yellow/red gauge and a box where you must say why you're
-// opening it. Continue unlocks after 5 seconds AND a reason. Counts and
+// opening it. Continue unlocks after the wait (iMessage 3s, Slack 2.5s) AND a reason. Counts and
 // reasons are kept per day in ~/Library/Application Support/VisitCounter.
 // Cancel (or Esc) backs out: the visit is not counted and the app is hidden.
 //
@@ -22,7 +22,7 @@ import ServiceManagement
 
 let GAP: TimeInterval = 10 * 60 // away this long = a new visit
 let HEARTBEAT: TimeInterval = 30 // how often a front app says "still here"
-let PAUSE_SECONDS: Double = 5 // seconds; Watched.pause overrides
+let PAUSE_SECONDS: Double = 3 // seconds; Watched.pause overrides
 let MIN_REASON = 8 // characters
 let GAUGE_MAX = 9
 let KEEP_DAYS = 60
@@ -36,7 +36,7 @@ struct Watched {
 }
 
 let WATCHED: [Watched] = [
-  Watched(id: "slack", name: "Slack", bundleID: "com.tinyspeck.slackmacgap", short: "S", pause: 2.5), // work tool: half the wait
+  Watched(id: "slack", name: "Slack", bundleID: "com.tinyspeck.slackmacgap", short: "S", pause: 2.5), // work tool: shorter wait
   Watched(id: "imessage", name: "iMessage", bundleID: "com.apple.MobileSMS", short: "iM"),
 ]
 
