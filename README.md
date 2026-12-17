@@ -1,13 +1,13 @@
 # Visit Counter
 
-A tiny Chrome extension that makes you say **why** before you open LinkedIn, X or Gmail.
+A tiny Chrome extension that makes you **pause** before you open LinkedIn, X or Gmail.
 
 Each time you open one of those sites (after 10+ minutes away), a full-screen gate shows:
 
 - how many times you've opened that site today, on a green / yellow / red gauge
-- a box where you type why you're here
+- how many times you opened it yesterday
 
-Continue unlocks after 5 seconds and a reason. Counts reset at midnight. Everything stays in your browser (`chrome.storage.local`); nothing is sent anywhere.
+Continue unlocks after 3 seconds (2.5 for Gmail). Counts reset at midnight. Everything stays in your browser (`chrome.storage.local`); nothing is sent anywhere.
 
 ## Better idea: have your agent build your own
 
@@ -21,8 +21,8 @@ It's ~400 lines. Rather than install mine, point your coding agent (Claude Code,
 
 ## Slack and iMessage on Mac
 
-The desktop Slack and Messages apps get the same gate from a small menu-bar
-app in [`mac/`](mac/). Build and install it with `mac/build.sh` (needs the
+The desktop Slack and Messages apps get a similar gate, which also asks
+why you're there, from a small menu-bar app in [`mac/`](mac/). Build and install it with `mac/build.sh` (needs the
 Xcode command-line tools). Turn on "Open at Login" from its menu-bar menu, or
 run `~/Applications/"Visit Counter.app"/Contents/MacOS/VisitCounter --open-at-login`.
 

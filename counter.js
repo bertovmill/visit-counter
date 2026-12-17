@@ -2,15 +2,13 @@
 // Each site keeps its own count. A "visit" starts when a page on the site
 // opens (or one of its tabs comes back into view) after 10+ minutes with no
 // tab of that site visible. Each visit shows
-// a full-screen gate: today's count on a green/yellow/red gauge, and a box
-// where you must type why you're here. Continue unlocks after the wait (5s, 2.5s for Gmail; see
-// gate.js) AND a reason. Counts and reasons reset at local midnight, kept per day in
-// chrome.storage.local.
+// a full-screen gate: today's count on a green/yellow/red gauge. Continue
+// unlocks after the wait (3s, 2.5s for Gmail; see gate.js). Counts reset at
+// local midnight, kept per day in chrome.storage.local.
 
 (() => {
   const GAP_MS = 10 * 60 * 1000; // away this long = a new visit
   const HEARTBEAT_MS = 30 * 1000; // how often a visible tab says "still here"
-  const MIN_REASON = 8; // characters
   const GAUGE_MAX = 9;
   const KEEP_DAYS = 60;
 
@@ -68,9 +66,9 @@
   };
 
   async function load() {
-    const { days = {}, reasons = {}, lastSeen = 0, pending = null } =
-      await store.get(["days", "reasons", "lastSeen", "pending"]);
-    return { days, reasons, lastSeen, pending };
+    const { days = {}, lastSeen = 0, pending = null } =
+      await store.get(["days", "lastSeen", "pending"]);
+    return { days, lastSeen, pending };
   }
 
   async function heartbeat() {
@@ -81,19 +79,18 @@
 
   async function maybeCountVisit() {
     if (pausing || document.visibilityState !== "visible") return;
-    const { days, reasons, lastSeen, pending } = await load();
+    const { days, lastSeen, pending } = await load();
     const now = Date.now();
     const key = today();
-    // A visit whose reason was never given (tab reloaded or closed at the
-    // gate) asks again instead of letting the reload skip it.
+    // A visit that never got past the gate (tab reloaded or closed there)
+    // shows it again instead of letting the reload skip it.
     if (pending && pending.date === key) {
-      showGate(pending.visit, days[yesterday()], reasons[key] || []);
+      showGate(pending.visit, days[yesterday()]);
       return;
     }
     const newDay = today(new Date(lastSeen)) !== key;
     if (!newDay && now - lastSeen < GAP_MS) {
-      const list = reasons[key] || [];
-      showPill(days[key] || 1, list.length ? list[list.length - 1].reason : "");
+      showPill(days[key] || 1);
       await store.set({ lastSeen: now });
       return;
     }
@@ -104,27 +101,12 @@
       lastSeen: now,
       pending: { date: key, visit: count },
     });
-    showGate(count, days[yesterday()], reasons[key] || []);
+    showGate(count, days[yesterday()]);
   }
 
-  async function saveReason(count, reason) {
-    const { reasons } = await load();
-    const key = today();
-    (reasons[key] = reasons[key] || []).push({
-      visit: count,
-      at: new Date().toISOString(),
-      reason,
-    });
-    await store.set({
-      reasons: trim(reasons),
-      lastSeen: Date.now(),
-      pending: null,
-    });
-  }
-
-  // The gate is an extension page in a frame (gate.html), so typing in it
-  // runs in the extension's process and never waits on the site's scripts.
-  function showGate(count, yesterdayCount, earlier) {
+  // The gate is an extension page in a frame (gate.html), so it runs
+  // in the extension's process and never waits on the site's scripts.
+  function showGate(count, yesterdayCount) {
     pausing = true;
     const host = document.createElement("div");
     host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;";
@@ -134,9 +116,6 @@
       site: SITE.name,
       count: String(count),
       yesterday: String(yesterdayCount || 0),
-      earlier: JSON.stringify(
-        earlier.slice(-4).map((r) => ({ visit: r.visit, reason: r.reason })),
-      ),
     });
     frame.src = `${chrome.runtime.getURL("gate.html")}#${hash}`;
     frame.title = `${SITE.name} visit check`;
@@ -170,7 +149,6 @@
     const onMessage = async (e) => {
       if (e.source !== frame.contentWindow || e.origin !== extOrigin) return;
       if (e.data?.type !== "visit-gate-done") return;
-      const r = String(e.data.reason || "").trim();
       window.removeEventListener("message", onMessage);
       events.forEach((t) =>
         window.removeEventListener(t, block, { capture: true }),
@@ -179,8 +157,8 @@
       host.remove();
       pausing = false;
       if (!alive()) return;
-      await saveReason(count, r);
-      showPill(count, r);
+      await store.set({ lastSeen: Date.now(), pending: null });
+      showPill(count);
     };
     window.addEventListener("message", onMessage);
 
@@ -191,9 +169,9 @@
   }
 
   // Small corner reminder that stays after the gate.
-  function showPill(count, reason) {
+  function showPill(count) {
     const z = zone(count);
-    const text = `${SITE.name} visit #${count} today${reason ? ` · ${reason}` : ""}`;
+    const text = `${SITE.name} visit #${count} today`;
     if (!pill || !pill.isConnected) {
       pill = document.createElement("div");
       (document.body || document.documentElement).appendChild(pill);
