@@ -3,9 +3,9 @@
 //
 // A "visit" starts when Slack or Messages comes to the front after 10+ minutes
 // away from it. Each visit hides the app behind a full-screen gate: today's
-// count on a green/yellow/red gauge and a box where you must say why you're
-// opening it. Continue unlocks after the wait (iMessage 3s, Slack 2.5s) AND a reason. Counts and
-// reasons are kept per day in ~/Library/Application Support/VisitCounter.
+// count on a green/yellow/red gauge. Continue unlocks after the wait
+// (iMessage 3s, Slack 2.5s). Counts are kept per day in
+// ~/Library/Application Support/VisitCounter.
 // Cancel (or Esc) backs out: the visit is not counted and the app is hidden.
 //
 // Agent pass: `VisitCounter --agent-pass [minutes] [slack|imessage]` lets an
@@ -23,7 +23,6 @@ import ServiceManagement
 let GAP: TimeInterval = 10 * 60 // away this long = a new visit
 let HEARTBEAT: TimeInterval = 30 // how often a front app says "still here"
 let PAUSE_SECONDS: Double = 3 // seconds; Watched.pause overrides
-let MIN_REASON = 8 // characters
 let GAUGE_MAX = 9
 let KEEP_DAYS = 60
 
@@ -68,12 +67,6 @@ func yesterdayKey() -> String {
 
 // MARK: - Storage
 
-struct Reason: Codable {
-  var visit: Int
-  var at: String
-  var reason: String
-}
-
 struct Pending: Codable {
   var date: String
   var visit: Int
@@ -81,7 +74,6 @@ struct Pending: Codable {
 
 struct AppState: Codable {
   var days: [String: Int] = [:]
-  var reasons: [String: [Reason]] = [:]
   var lastSeen: Double = 0
   var pending: Pending? = nil
 }
@@ -106,7 +98,6 @@ final class Store {
     set {
       var s = newValue
       s.days = trim(s.days)
-      s.reasons = trim(s.reasons)
       apps[id] = s
       save()
     }
@@ -165,21 +156,20 @@ func gateWindow(_ screen: NSScreen) -> KeyPanel {
   return w
 }
 
-final class GateController: NSObject, NSTextFieldDelegate {
+final class GateController: NSObject {
   let window: KeyPanel
   private let backdrops: [KeyPanel] // plain cover for the other screens
   let site: Watched
   let count: Int
-  private let input = NSTextField()
   private let button = NSButton()
   private let cancelButton = NSButton()
   private var left: Double = PAUSE_SECONDS
   private var timer: Timer?
   private var done = false
-  var onDone: ((String) -> Void)?
+  var onDone: (() -> Void)?
   var onCancel: (() -> Void)?
 
-  init(site: Watched, count: Int, yesterday: Int, earlier: [Reason], screen: NSScreen) {
+  init(site: Watched, count: Int, yesterday: Int, screen: NSScreen) {
     self.site = site
     self.count = count
     left = site.pause
@@ -229,40 +219,12 @@ final class GateController: NSObject, NSTextFieldDelegate {
     scale.translatesAutoresizingMaskIntoConstraints = false
     scale.widthAnchor.constraint(equalToConstant: 282).isActive = true
 
-    let q = "Why are you on \(site.name) right now?"
-    input.placeholderString = q
-    input.setAccessibilityLabel(q)
-    input.font = .systemFont(ofSize: 16)
-    input.textColor = fg
-    input.backgroundColor = NSColor(white: 0.11, alpha: 1)
-    input.drawsBackground = true
-    input.isBezeled = true
-    input.bezelStyle = .roundedBezel
-    input.focusRingType = .none
-    input.delegate = self
-    input.target = self
-    input.action = #selector(finish)
-    input.translatesAutoresizingMaskIntoConstraints = false
-    input.widthAnchor.constraint(equalToConstant: 440).isActive = true
-    input.heightAnchor.constraint(equalToConstant: 36).isActive = true
-
     button.bezelStyle = .rounded
     button.controlSize = .large
     button.target = self
     button.action = #selector(finish)
     button.translatesAutoresizingMaskIntoConstraints = false
     button.widthAnchor.constraint(equalToConstant: 440).isActive = true
-
-    let quick = NSStackView(views: ["Morning check", "Evening check"].map { t in
-      let b = NSButton(title: t, target: self, action: #selector(pickQuick(_:)))
-      b.bezelStyle = .rounded
-      return b
-    })
-    quick.orientation = .horizontal
-    quick.distribution = .fillEqually
-    quick.spacing = 8
-    quick.translatesAutoresizingMaskIntoConstraints = false
-    quick.widthAnchor.constraint(equalToConstant: 440).isActive = true
 
     cancelButton.title = "Cancel, I don't need it"
     cancelButton.isBordered = false
@@ -275,29 +237,15 @@ final class GateController: NSObject, NSTextFieldDelegate {
 
     var views: [NSView] = [n, title, gauge, scale]
     if yesterday > 0 { views.append(label("Yesterday: \(yesterday)", size: 14, color: dim)) }
-    let beforeInput = views.last!
-    views += [input, quick, button, cancelButton]
-    if !earlier.isEmpty {
-      let head = label("EARLIER TODAY", size: 11, color: dimmer)
-      head.alignment = .left
-      views.append(head)
-      for r in earlier.suffix(4) {
-        let row = label("#\(r.visit) · \(r.reason)", size: 13, color: dim)
-        row.alignment = .left
-        row.lineBreakMode = .byTruncatingTail
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.widthAnchor.constraint(equalToConstant: 440).isActive = true
-        views.append(row)
-      }
-    }
+    let beforeButton = views.last!
+    views += [button, cancelButton]
 
     let stack = NSStackView(views: views)
     stack.orientation = .vertical
     stack.alignment = .centerX
     stack.spacing = 12
-    stack.setCustomSpacing(26, after: beforeInput)
+    stack.setCustomSpacing(26, after: beforeButton)
     stack.setCustomSpacing(4, after: button)
-    stack.setCustomSpacing(24, after: cancelButton)
     stack.translatesAutoresizingMaskIntoConstraints = false
 
     let content = NSView()
@@ -315,7 +263,6 @@ final class GateController: NSObject, NSTextFieldDelegate {
   func show() {
     backdrops.forEach { $0.orderFrontRegardless() }
     window.makeKeyAndOrderFront(nil)
-    window.makeFirstResponder(input)
     if timer == nil {
       timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] t in
         guard let self else { return t.invalidate() }
@@ -331,33 +278,15 @@ final class GateController: NSObject, NSTextFieldDelegate {
     backdrops.forEach { $0.orderOut(nil) }
   }
 
-  private var reason: String {
-    input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
   private func refresh() {
     if left > 0 {
       button.isEnabled = false
       button.title = "Wait \(Int(left.rounded(.up)))s"
-    } else if reason.count < MIN_REASON {
-      button.isEnabled = false
-      button.title = "Say why to continue"
     } else {
       button.isEnabled = true
       button.title = "Continue"
       button.keyEquivalent = "\r"
     }
-  }
-
-  func controlTextDidChange(_ obj: Notification) { refresh() }
-
-  // Esc in the text field also cancels.
-  func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-    if sel == #selector(NSResponder.cancelOperation(_:)) {
-      cancel()
-      return true
-    }
-    return false
   }
 
   @objc func cancel() {
@@ -368,20 +297,13 @@ final class GateController: NSObject, NSTextFieldDelegate {
     onCancel?()
   }
 
-  // Quick picks for the routine twice-a-day check.
-  @objc func pickQuick(_ sender: NSButton) {
-    input.stringValue = sender.title
-    finish() // goes through once the wait is over
-    window.makeFirstResponder(input)
-  }
-
   @objc func finish() {
     refresh()
     guard button.isEnabled, !done else { return }
     done = true
     timer?.invalidate()
     hide()
-    onDone?(reason)
+    onDone?()
   }
 }
 
@@ -427,9 +349,9 @@ final class Pill {
     panel.contentView = box
   }
 
-  func show(site: Watched, count: Int, reason: String) {
+  func show(site: Watched, count: Int) {
     bar.layer?.backgroundColor = zoneColor(count).cgColor
-    text.stringValue = "\(site.name) visit #\(count) today" + (reason.isEmpty ? "" : " · \(reason)")
+    text.stringValue = "\(site.name) visit #\(count) today"
     let width = min(360, text.intrinsicContentSize.width + 26)
     let screen = NSScreen.main ?? NSScreen.screens[0]
     let v = screen.visibleFrame
@@ -558,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let key = dayKey()
     let now = Date().timeIntervalSince1970
 
-    // A visit whose reason was never given asks again.
+    // A visit that never got past the gate shows it again.
     if let p = s.pending, p.date == key {
       openGate(site, count: p.visit, state: s)
       return
@@ -568,7 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       s.lastSeen = now
       store[site.id] = s
       front = site
-      pill.show(site: site, count: s.days[key] ?? 1, reason: s.reasons[key]?.last?.reason ?? "")
+      pill.show(site: site, count: s.days[key] ?? 1)
       return
     }
     let count = (s.days[key] ?? 0) + 1
@@ -587,26 +509,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
       ?? NSScreen.main ?? NSScreen.screens[0]
     let g = GateController(
-      site: site, count: count, yesterday: s.days[yesterdayKey()] ?? 0,
-      earlier: s.reasons[dayKey()] ?? [], screen: screen)
-    g.onDone = { [weak self] reason in self?.finished(site, count: count, reason: reason) }
+      site: site, count: count, yesterday: s.days[yesterdayKey()] ?? 0, screen: screen)
+    g.onDone = { [weak self] in self?.finished(site, count: count) }
     g.onCancel = { [weak self] in self?.canceled(site, count: count) }
     gate = g
     g.show()
   }
 
-  func finished(_ site: Watched, count: Int, reason: String) {
+  func finished(_ site: Watched, count: Int) {
     var s = store[site.id]
-    let key = dayKey()
-    s.reasons[key, default: []].append(
-      Reason(visit: count, at: ISO8601DateFormatter().string(from: Date()), reason: reason))
     s.lastSeen = Date().timeIntervalSince1970
     s.pending = nil
     store[site.id] = s
     gate = nil
     updateStatus()
     front = site
-    pill.show(site: site, count: count, reason: reason)
+    pill.show(site: site, count: count)
     // Make sure the app is in front (it usually already is, under the gate).
     if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: site.bundleID) {
       let cfg = NSWorkspace.OpenConfiguration()
@@ -671,11 +589,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let head = NSMenuItem(title: "\(site.name): \(n) today · yesterday \(y)", action: nil, keyEquivalent: "")
       head.isEnabled = false
       menu.addItem(head)
-      for r in (s.reasons[key] ?? []).suffix(6) {
-        let item = NSMenuItem(title: "   #\(r.visit) · \(r.reason)", action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        menu.addItem(item)
-      }
       menu.addItem(.separator())
     }
     let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
